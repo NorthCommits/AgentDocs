@@ -1,0 +1,502 @@
+
+PROJECT OVERVIEW
+Create a CLI-based application that uses Microsoft's AutoGen framework with GroupChat pattern to answer questions about documentation. The system ingests documentation from URLs, stores them in a vector database, and uses multiple AI agents collaborating in a group chat to provide accurate, context-aware answers.
+Core Functionality:
+
+Ingest Command: Accepts one or multiple documentation URLs, scrapes content, chunks it, and stores it in a vector database
+Query Command: Accepts user questions and uses multiple AI agents in a GroupChat to retrieve relevant information and generate accurate answers
+
+
+WHAT IS AUTOGEN GROUPCHAT?
+AutoGen GroupChat is a collaborative multi-agent pattern where multiple specialized AI agents work together to solve complex tasks. Here's how it works:
+In a group chat, participants take turns to publish a message, and the process is sequential—only one agent is working at a time. Under the hood, the order of turns is maintained by a Group Chat Manager agent, which selects the next agent to speak upon receiving a message Shakudo.
+Key Concepts:
+
+Multiple Agents: Each agent has a specific role (e.g., Retriever, Analyst, Answer Generator)
+Manager Agent: The Group Chat Manager agent selects the next agent to speak upon receiving a message Shakudo
+Sequential Turn-Taking: All messages are stored in conversation history. Every agent can access the full context when generating its response LangChain
+Collaborative Problem-Solving: Agents can complement each other's strengths, debate, and iteratively refine answers
+
+Why GroupChat for Documentation Q&A?
+AutoGen leverages OpenAI's large language models as the primary reasoning engines for its agents, providing advanced natural language understanding, reasoning, and generation capabilities LangChain. By having specialized agents (one for retrieval, one for analysis, one for synthesis), we get better accuracy and more contextual answers than a single-agent system.
+
+PROJECT ARCHITECTURE
+High-Level Flow:
+User Question 
+    ↓
+GroupChatManager (orchestrates agents)
+    ↓
+├─ Router Agent (decides if query is answerable from docs)
+├─ Retriever Agent (searches vector DB for relevant chunks)
+├─ Analyst Agent (analyzes retrieved chunks for relevance)
+└─ Synthesizer Agent (generates final answer with citations)
+    ↓
+Final Answer to User
+Agent Roles:
+
+Router Agent
+
+Role: Determines if the question is related to ingested documentation
+Behavior: If question is off-topic, politely declines; otherwise, passes to Retriever
+
+
+Retriever Agent
+
+Role: Searches the vector database for relevant documentation chunks
+Behavior: Retrieves top-k most relevant chunks based on semantic similarity
+Output: Returns retrieved chunks with metadata (source URL, section)
+
+
+Analyst Agent
+
+Role: Evaluates retrieved chunks for relevance and quality
+Behavior: Filters out irrelevant chunks, identifies best sources
+Output: Refined list of relevant chunks
+
+
+Synthesizer Agent
+
+Role: Generates the final answer based on analyzed chunks
+Behavior: Synthesizes information, cites sources, provides clear explanations
+Output: Final answer with citations to source URLs
+
+
+GroupChatManager
+
+Role: Orchestrates the conversation between agents
+Behavior: Selects next speaker based on context, ensures proper flow
+
+
+
+
+TECHNICAL STACK
+Required Python Libraries:
+pyautogen>=0.2.0  # AutoGen framework for multi-agent orchestration
+chromadb>=0.4.0   # Vector database for storing embeddings
+beautifulsoup4>=4.12.0  # HTML parsing for web scraping
+requests>=2.31.0  # HTTP requests for fetching URLs
+lxml>=4.9.0  # Additional HTML parsing support
+python-dotenv>=1.0.0  # Environment variable management
+openai>=1.0.0  # OpenAI API client
+tiktoken>=0.5.0  # Token counting for chunking
+click>=8.1.0  # CLI framework for commands
+rich>=13.0.0  # Beautiful CLI output with colors
+Project Structure:
+AgentDocs/
+├── .env  # Contains OPENAI_API_KEY
+├── .gitignore
+├── README.md
+├── requirements.txt
+├── main.py  # Entry point with CLI commands
+├── config.py  # Configuration settings
+├── agents/
+│   ├── __init__.py
+│   ├── router_agent.py  # Router agent definition
+│   ├── retriever_agent.py  # Retriever agent definition
+│   ├── analyst_agent.py  # Analyst agent definition
+│   └── synthesizer_agent.py  # Synthesizer agent definition
+├── services/
+│   ├── __init__.py
+│   ├── scraper.py  # Web scraping logic
+│   ├── chunker.py  # Text chunking logic
+│   └── vector_store.py  # ChromaDB operations
+└── data/
+    └── chroma_db/  # ChromaDB storage (created automatically)
+
+DETAILED IMPLEMENTATION REQUIREMENTS
+1. Environment Configuration (.env file)
+The OpenAI API key should be read from a .env file located at the project root. Format:
+OPENAI_API_KEY=sk-...your-key-here...
+Important: The application should load this using python-dotenv and validate that the key exists before starting.
+
+2. CLI Commands (main.py)
+Use the click library to create two primary commands:
+Command 1: Ingest
+bashpython main.py ingest <url1> [url2] [url3] ...
+```
+
+**Behavior:**
+- Accept one or more documentation URLs as arguments
+- For each URL:
+  1. Fetch the HTML content using `requests`
+  2. Parse HTML with BeautifulSoup
+  3. Extract main content (ignore navigation, footers, ads)
+  4. Clean the text (remove extra whitespace, special characters)
+  5. Chunk the text into smaller pieces (500-1000 tokens per chunk)
+  6. Generate embeddings using OpenAI's `text-embedding-3-small` model
+  7. Store chunks + embeddings in ChromaDB with metadata (source_url, chunk_id, timestamp)
+- Display progress using `rich` progress bars
+- Show success message with count of chunks stored
+
+**Example Output:**
+```
+📥 Ingesting documentation...
+✓ Fetched: https://react.dev/learn
+✓ Extracted 150 chunks from https://react.dev/learn
+✓ Stored 150 chunks in vector database
+
+✅ Ingestion complete! Total chunks: 150
+
+Command 2: Query
+bashpython main.py query "Your question here"
+```
+
+**Behavior:**
+- Accept a question as a string argument
+- Initialize AutoGen GroupChat with all 4 agents + manager
+- Pass the question to the GroupChatManager
+- Let agents collaborate in sequence:
+  1. Router checks if question is answerable
+  2. Retriever searches vector DB
+  3. Analyst evaluates results
+  4. Synthesizer generates answer
+- Display agent conversation using `rich` (show which agent is speaking)
+- Display final answer with citations
+
+**Example Output:**
+```
+🤖 Processing your question...
+
+[Router Agent] 🔍 Question is related to ingested documentation. Proceeding...
+
+[Retriever Agent] 📚 Found 5 relevant chunks:
+  - Chunk from https://react.dev/learn/state-management
+  - Chunk from https://react.dev/learn/hooks
+  ...
+
+[Analyst Agent] ✅ Filtered to 3 most relevant chunks
+
+[Synthesizer Agent] 📝 Generating answer...
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+ANSWER:
+
+The useEffect hook in React allows you to perform side effects in function components. It runs after every render by default, but you can control when it runs by passing a dependency array.
+
+**Basic Usage:**
+You call useEffect with a function that contains your side effect code. If you want to clean up, return a cleanup function.
+
+**Sources:**
+- https://react.dev/learn/hooks (section on useEffect)
+- https://react.dev/learn/state-management (cleanup patterns)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+3. Web Scraping (services/scraper.py)
+Requirements:
+
+Function: scrape_url(url: str) -> str
+Use requests to fetch URL content
+Use BeautifulSoup to parse HTML
+Extract main content (look for <article>, <main>, or common documentation div classes)
+Remove script tags, style tags, navigation elements
+Return cleaned text
+Handle errors gracefully (network errors, invalid URLs, 404s)
+Add retry logic (3 attempts) with exponential backoff
+
+Special Handling:
+
+For React documentation: target specific content containers
+For general docs: use heuristics to find main content
+Support for JavaScript-rendered content is NOT required (static HTML only)
+
+
+4. Text Chunking (services/chunker.py)
+Requirements:
+
+Function: chunk_text(text: str, url: str, chunk_size: int = 1000) -> List[Dict]
+Split text into chunks of approximately chunk_size tokens
+Use tiktoken to count tokens accurately
+Try to chunk at natural boundaries (paragraphs, sentences)
+Each chunk should include:
+
+content: the text content
+metadata: {"source_url": url, "chunk_index": i, "timestamp": now}
+
+
+Ensure no chunk exceeds token limits for embeddings (8191 for text-embedding-3-small)
+Add 50-100 token overlap between chunks for context continuity
+
+
+5. Vector Store (services/vector_store.py)
+Requirements:
+
+Use ChromaDB as the vector database
+Initialize collection name: "documentation_chunks"
+Functions needed:
+
+init_vector_store() -> chromadb.Collection: Initialize/get collection
+store_chunks(chunks: List[Dict]) -> None: Store chunks with embeddings
+search_chunks(query: str, top_k: int = 5) -> List[Dict]: Semantic search
+
+
+Generate embeddings using OpenAI's text-embedding-3-small model
+Store embeddings with metadata in ChromaDB
+Implement semantic search that returns most relevant chunks
+
+ChromaDB Configuration:
+
+Persist data to disk in ./data/chroma_db/
+Use cosine similarity for search
+Return results with relevance scores
+
+
+6. Agent Definitions
+Each agent should be defined as an AutoGen AssistantAgent with specific system messages and roles.
+Router Agent (agents/router_agent.py)
+python# System Message Example:
+"You are a Router Agent. Your job is to determine if the user's question 
+is related to the ingested documentation. If yes, respond with 'PROCEED'. 
+If no, respond with 'OFF_TOPIC: [brief explanation]'. Be strict but fair."
+Retriever Agent (agents/retriever_agent.py)
+python# System Message Example:
+"You are a Retriever Agent. Your job is to search the vector database 
+for chunks relevant to the user's question. Use semantic search to find 
+the top 5 most relevant chunks. Return them with their source URLs."
+
+# This agent should have access to a custom function that calls 
+# vector_store.search_chunks()
+Analyst Agent (agents/analyst_agent.py)
+python# System Message Example:
+"You are an Analyst Agent. Your job is to evaluate the retrieved chunks 
+and filter out irrelevant ones. Assess each chunk's relevance to the 
+question. Keep only the most helpful chunks (at least 2, at most 5)."
+Synthesizer Agent (agents/synthesizer_agent.py)
+python# System Message Example:
+"You are a Synthesizer Agent. Your job is to generate a clear, accurate 
+answer based on the analyzed chunks. Always cite your sources with URLs. 
+If information is insufficient, say so. Be concise but thorough."
+
+7. GroupChat Setup
+In AutoGen, a Group Chat is a setup where multiple agents can interact in a shared conversation, designed to simulate multi-agent collaboration LangChain.
+Implementation Requirements:
+
+Create a GroupChat object with all 4 agents
+Create a GroupChatManager with GPT-4 as the selector model
+Set max_round=10 to limit conversation length
+Use speaker_selection_method="auto" to let the LLM choose the next speaker
+The manager should intelligently select which agent speaks next based on context
+
+Conversation Flow:
+
+User question → GroupChatManager
+Manager selects Router → Router evaluates
+If PROCEED → Manager selects Retriever → Retriever searches
+Manager selects Analyst → Analyst filters
+Manager selects Synthesizer → Synthesizer answers
+Conversation terminates
+
+
+8. Configuration (config.py)
+Store all configuration in one place:
+python# Model Configuration
+OPENAI_MODEL = "gpt-4"  # For agents
+EMBEDDING_MODEL = "text-embedding-3-small"
+TEMPERATURE = 0.7
+
+# Chunking Configuration
+CHUNK_SIZE = 1000  # tokens
+CHUNK_OVERLAP = 100  # tokens
+
+# Retrieval Configuration
+TOP_K_CHUNKS = 5
+
+# ChromaDB Configuration
+CHROMA_PERSIST_DIR = "./data/chroma_db"
+COLLECTION_NAME = "documentation_chunks"
+
+# Scraping Configuration
+REQUEST_TIMEOUT = 30  # seconds
+MAX_RETRIES = 3
+
+ERROR HANDLING & EDGE CASES
+
+Missing API Key: Validate .env file exists and contains OPENAI_API_KEY. Show clear error if missing.
+Invalid URLs: Handle 404s, network errors, timeouts gracefully. Skip failed URLs but continue with others.
+Empty Documentation: If scraping returns no content, warn the user and skip that URL.
+Off-Topic Questions: Router agent should politely decline questions unrelated to ingested docs.
+No Retrieved Chunks: If retriever finds nothing relevant, synthesizer should say "I don't have information about that in the documentation."
+API Rate Limits: Handle OpenAI rate limit errors with retry logic and exponential backoff.
+Large Documents: If a URL has huge content (>10MB), warn user and chunk it properly.
+
+
+USER EXPERIENCE & CLI OUTPUT
+
+Use rich library for beautiful CLI output
+Show progress bars during ingestion
+Display agent conversations clearly with icons and colors
+Format final answers with proper markdown rendering
+Show clear error messages with suggestions
+
+
+EXPECTED BEHAVIOR EXAMPLES
+Example 1: Ingesting React Documentation
+bash$ python main.py ingest https://react.dev/learn https://react.dev/reference/react
+
+📥 Ingesting documentation from 2 URLs...
+
+[1/2] Processing: https://react.dev/learn
+  ✓ Fetched successfully (245 KB)
+  ✓ Extracted 187 chunks
+  ✓ Generated embeddings
+  ✓ Stored in vector database
+
+[2/2] Processing: https://react.dev/reference/react
+  ✓ Fetched successfully (198 KB)
+  ✓ Extracted 156 chunks
+  ✓ Generated embeddings
+  ✓ Stored in vector database
+
+✅ Ingestion complete!
+   Total URLs processed: 2
+   Total chunks stored: 343
+   Database location: ./data/chroma_db/
+Example 2: Querying
+bash$ python main.py query "How do I use useState hook?"
+
+🤖 Starting multi-agent collaboration...
+
+┌─ Router Agent ─────────────────────────────┐
+│ ✓ Question is related to React docs        │
+│ Proceeding with retrieval...               │
+└────────────────────────────────────────────┘
+
+┌─ Retriever Agent ──────────────────────────┐
+│ 🔍 Searching vector database...            │
+│ ✓ Found 5 relevant chunks                  │
+│   - react.dev/learn/state (score: 0.91)    │
+│   - react.dev/reference/react (score: 0.89)│
+│   - react.dev/learn/hooks (score: 0.85)    │
+│   - react.dev/learn/components (0.78)      │
+│   - react.dev/learn/rendering (0.72)       │
+└────────────────────────────────────────────┘
+
+┌─ Analyst Agent ────────────────────────────┐
+│ 📊 Analyzing retrieved chunks...           │
+│ ✓ Filtered to 3 most relevant chunks       │
+│ ✓ Quality check passed                     │
+└────────────────────────────────────────────┘
+
+┌─ Synthesizer Agent ────────────────────────┐
+│ 📝 Generating comprehensive answer...      │
+└────────────────────────────────────────────┘
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+📖 ANSWER:
+
+The useState hook is a fundamental React hook that lets you add state 
+to function components. Here's how to use it:
+
+**Basic Syntax:**
+```javascript
+const [state, setState] = useState(initialValue);
+```
+
+**How it works:**
+1. `useState` returns an array with two elements:
+   - Current state value
+   - Function to update that state
+2. You provide an initial value as an argument
+3. When you call the setter function, React re-renders the component
+
+**Example:**
+```javascript
+function Counter() {
+  const [count, setCount] = useState(0);
+  
+  return (
+    <button onClick={() => setCount(count + 1)}>
+      Count: {count}
+    </button>
+  );
+}
+```
+
+**Important Notes:**
+- State updates are asynchronous
+- You can have multiple useState calls in one component
+- The setter function can accept a new value or an updater function
+
+📚 **Sources:**
+- https://react.dev/learn/state (State: A Component's Memory)
+- https://react.dev/reference/react/useState (useState Reference)
+- https://react.dev/learn/hooks (Introducing Hooks)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+✨ Answered in 8.3 seconds
+Example 3: Off-Topic Question
+bash$ python main.py query "What's the weather today?"
+
+🤖 Starting multi-agent collaboration...
+
+┌─ Router Agent ─────────────────────────────┐
+│ ❌ OFF_TOPIC                                │
+│ This question is not related to the        │
+│ ingested React documentation.              │
+│                                            │
+│ I can only answer questions about the      │
+│ documentation you've ingested using the    │
+│ 'ingest' command.                          │
+└────────────────────────────────────────────┘
+
+💡 Tip: Use 'python main.py ingest <url>' to add documentation first.
+
+ADDITIONAL NOTES
+
+No User Interface: This is strictly CLI-based. No web UI, no GUI.
+Simple First: Build the basic functionality first (ingest + query), then refine agent behaviors.
+Logging: Add logging to a file (logs/app.log) for debugging agent conversations.
+Testing: Create sample test cases:
+
+Ingest a small documentation page
+Query common questions
+Test off-topic questions
+Test with no ingested docs
+
+
+Documentation: Create a comprehensive README.md with:
+
+Installation instructions
+Usage examples
+Architecture diagram (textual is fine)
+Troubleshooting section
+
+
+Code Quality:
+
+Add type hints to all functions
+Write docstrings for all classes and functions
+Follow PEP 8 style guidelines
+Keep functions small and focused
+
+
+
+
+FINAL CHECKLIST FOR CURSOR
+When implementing this project, ensure:
+
+ .env file is created with OPENAI_API_KEY placeholder
+ All required packages are in requirements.txt
+ Project structure matches the specified layout
+ Both CLI commands (ingest and query) work
+ Web scraping handles errors gracefully
+ Text chunking respects token limits
+ ChromaDB persists data correctly
+ All 4 agents are properly configured
+ GroupChat flows naturally between agents
+ CLI output is beautiful with rich formatting
+ Error messages are helpful and actionable
+ README.md is comprehensive
+ Code has type hints and docstrings
+
+
+SUCCESS CRITERIA
+The project is successful when:
+
+User can ingest any documentation URL(s) with one command
+User can ask questions and get accurate, cited answers
+Agents collaborate intelligently in the GroupChat
+Off-topic questions are handled gracefully
+The CLI output is clear and beautiful
+The codebase is clean, documented, and maintainable

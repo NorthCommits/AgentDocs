@@ -1,0 +1,330 @@
+PROBLEM IDENTIFIED
+The current scraper only fetches the single landing page (https://react.dev/learn), which is just 12KB with minimal content. It's NOT crawling all the linked documentation pages.
+For React docs (and most modern documentation sites), the content is spread across hundreds of linked pages. We need to crawl all internal links to get the complete documentation.
+
+SOLUTION: ADD RECURSIVE LINK CRAWLING
+Modify the scraper.py to implement a depth-first or breadth-first crawler that:
+
+Starts with the seed URL (e.g., https://react.dev/learn)
+Extracts ALL internal links from that page
+Visits each link and scrapes content
+Recursively follows links on those pages (within the same domain)
+Avoids duplicates and respects a maximum depth limit
+
+
+IMPLEMENTATION REQUIREMENTS
+1. Update services/scraper.py
+Add a new function called crawl_documentation() that implements recursive crawling:
+Key Features:
+
+Domain Restriction: Only crawl links within the same domain (e.g., if seed is react.dev/learn, only crawl react.dev/*)
+URL Normalization: Remove query parameters, fragments, and trailing slashes to avoid duplicates
+Visited Set: Track already-visited URLs to avoid infinite loops
+Max Depth: Limit crawling to a certain depth (default: 3 levels deep)
+Max Pages: Limit total pages crawled (default: 100 pages) to prevent runaway crawling
+Breadth-First Search: Use a queue (FIFO) to crawl level by level
+Link Extraction: Extract <a href="..."> tags and filter for internal links only
+Content Extraction: For each page, extract main content (same as current scraper)
+Progress Display: Show progress using rich progress bar
+Error Handling: Skip broken links, 404s, timeouts gracefully
+
+Algorithm (Breadth-First Crawl):
+1. Initialize:
+   - queue = [seed_url]
+   - visited = set()
+   - results = []
+   - depth_map = {seed_url: 0}
+
+2. While queue is not empty AND len(visited) < max_pages:
+   a. current_url = queue.pop(0)
+   b. If current_url in visited: continue
+   c. Mark current_url as visited
+   d. Fetch and parse HTML for current_url
+   e. Extract main content → add to results
+   f. Extract all <a> tags
+   g. For each link:
+      - Normalize URL (absolute path, remove fragments)
+      - If same domain AND not visited AND depth < max_depth:
+        - Add to queue
+        - Record depth in depth_map
+
+3. Return results (list of {url, content})
+URL Filtering Rules:
+
+Only keep URLs from the same domain (use urlparse to compare domains)
+Ignore: external links, anchor links (#), mailto:, javascript:, tel:
+Ignore common non-content pages: /search, /login, /signup, /privacy, /terms
+Ignore file downloads: .pdf, .zip, .jpg, .png, etc.
+Convert relative URLs to absolute URLs using urljoin()
+
+Content Extraction Strategy:
+
+Look for common documentation containers: <article>, <main>, .content, .documentation, #main-content
+For React specifically, target the main content div
+Remove navigation, headers, footers, sidebars
+Keep only the main text content
+
+Rate Limiting:
+
+Add a delay between requests (e.g., 0.5-1 second) to be respectful to servers
+Use time.sleep() between requests
+Consider using exponential backoff for retries on failures
+
+
+2. Update main.py Ingest Command
+Modify the ingest command to:
+
+Accept Optional Flags:
+
+bash   python main.py ingest <url> [--max-pages=100] [--max-depth=3] [--crawl/--no-crawl]
+```
+
+2. **Behavior**:
+   - If `--crawl` flag is present (or default): Use the new crawler
+   - If `--no-crawl` flag: Use the old single-page scraper
+   - `--max-pages`: Limit total pages crawled (default: 100)
+   - `--max-depth`: Limit crawl depth (default: 3)
+
+3. **Display Enhanced Progress**:
+```
+   📥 Crawling documentation from: https://react.dev/learn
+   
+   Settings:
+     • Max pages: 100
+     • Max depth: 3
+     • Domain: react.dev
+   
+   [Progress Bar] Crawling: 45/100 pages
+   
+   ✓ Crawled: https://react.dev/learn (depth 0)
+   ✓ Crawled: https://react.dev/learn/your-first-component (depth 1)
+   ✓ Crawled: https://react.dev/learn/importing-and-exporting (depth 1)
+   ...
+   
+   ✅ Crawl complete!
+      Pages crawled: 87
+      Total chunks: 1,247
+      Time taken: 2m 34s
+```
+
+---
+
+### **3. Library Requirements**
+
+Add to `requirements.txt`:
+```
+urllib3>=2.0.0  # For URL parsing
+Already Available:
+
+requests - HTTP requests
+beautifulsoup4 - HTML parsing
+rich - Progress display
+
+
+4. Configuration Updates
+Add to config.py:
+python# Crawling Configuration
+DEFAULT_MAX_PAGES = 100  # Maximum pages to crawl
+DEFAULT_MAX_DEPTH = 3    # Maximum link depth
+CRAWL_DELAY = 0.5        # Seconds between requests
+REQUEST_TIMEOUT = 30     # Seconds
+MAX_RETRIES = 3          # Retry failed requests
+USER_AGENT = "DocuChatAI-Crawler/1.0 (Educational Project)"
+
+# URL Filtering
+IGNORE_PATTERNS = ['/search', '/login', '/signup', '/privacy', '/terms', '/cookie']
+IGNORE_EXTENSIONS = ['.pdf', '.zip', '.jpg', '.png', '.gif', '.mp4', '.avi']
+
+
+5. Example Code Structure (Don't implement yet, just show structure)
+python# services/scraper.py
+
+from urllib.parse import urlparse, urljoin, urldefrag
+from collections import deque
+import time
+
+def crawl_documentation(
+    seed_url: str,
+    max_pages: int = 100,
+    max_depth: int = 3
+) -> List[Dict[str, str]]:
+    """
+    Crawl documentation starting from seed_url.
+    
+    Returns: List of {url, content} dicts
+    """
+    # Parse seed domain
+    seed_domain = urlparse(seed_url).netloc
+    
+    # Initialize
+    queue = deque([(seed_url, 0)])  # (url, depth)
+    visited = set()
+    results = []
+    
+    # Breadth-first crawl
+    while queue and len(visited) < max_pages:
+        current_url, depth = queue.popleft()
+        
+        # Skip if already visited
+        if current_url in visited:
+            continue
+            
+        # Mark as visited
+        visited.add(current_url)
+        
+        # Fetch and parse page
+        try:
+            content = scrape_url(current_url)  # Existing function
+            results.append({
+                'url': current_url,
+                'content': content,
+                'depth': depth
+            })
+            
+            # Extract links if not at max depth
+            if depth < max_depth:
+                links = extract_links(current_url, seed_domain)
+                for link in links:
+                    if link not in visited:
+                        queue.append((link, depth + 1))
+            
+            # Rate limiting
+            time.sleep(CRAWL_DELAY)
+            
+        except Exception as e:
+            # Log error and continue
+            pass
+    
+    return results
+
+def extract_links(page_url: str, allowed_domain: str) -> List[str]:
+    """
+    Extract all internal links from a page.
+    """
+    # Fetch HTML
+    # Parse with BeautifulSoup
+    # Find all <a> tags
+    # Filter for same-domain links
+    # Normalize URLs
+    # Return list of URLs
+    pass
+
+def normalize_url(url: str) -> str:
+    """
+    Normalize URL by removing fragments and query params.
+    """
+    # Remove #fragments
+    # Optionally remove ?query params
+    # Remove trailing slash
+    pass
+
+6. Expected New Behavior
+Before (Current):
+bash$ python main.py ingest https://react.dev/learn
+
+📥 Ingesting documentation...
+  ✓ Fetched: https://react.dev/learn (12.1 KB)
+  ✓ Extracted 1 chunks
+✅ Total chunks stored: 1
+After (With Crawler):
+bash$ python main.py ingest https://react.dev/learn
+
+📥 Crawling documentation from: https://react.dev/learn
+
+Settings:
+  • Max pages: 100
+  • Max depth: 3
+  • Domain: react.dev
+
+Crawling ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 87/100 pages
+
+Recent pages:
+  ✓ https://react.dev/learn/your-first-component (depth 1, 856 chunks)
+  ✓ https://react.dev/learn/importing-and-exporting (depth 1, 743 chunks)
+  ✓ https://react.dev/learn/writing-markup-with-jsx (depth 1, 921 chunks)
+  ✓ https://react.dev/reference/react/useState (depth 2, 1203 chunks)
+  ...
+
+✅ Crawl complete!
+   Pages crawled: 87
+   Total chunks: 12,547
+   Time taken: 2m 18s
+   Database location: ./data/chroma_db/
+
+
+   8. Testing Strategy
+Test with progressively larger crawls:
+
+Test 1: Single page (no crawling)
+
+bash   python main.py ingest https://react.dev/learn --max-pages=1
+
+Test 2: Small crawl (5 pages, depth 1)
+
+bash   python main.py ingest https://react.dev/learn --max-pages=5 --max-depth=1
+
+Test 3: Medium crawl (20 pages, depth 2)
+
+bash   python main.py ingest https://react.dev/learn --max-pages=20 --max-depth=2
+
+Test 4: Full crawl (100 pages, depth 3)
+
+bash   python main.py ingest https://react.dev/learn --max-pages=100 --max-depth=3
+
+9. Edge Cases to Handle
+
+Duplicate URLs: Use set() to track visited URLs
+Infinite Loops: Limit max_pages and max_depth
+Broken Links: Try-except around requests, skip on error
+Rate Limiting by Server: Add delays, respect robots.txt
+Redirects: Follow redirects, but mark original URL as visited
+Dynamic Content: Current scraper only handles static HTML (no JavaScript rendering needed for React docs)
+Large Pages: If a page is >5MB, skip it or truncate
+
+
+10. Optional Enhancements (Future)
+
+Sitemap Support: Check for /sitemap.xml first and use that for URLs
+robots.txt Compliance: Check /robots.txt and respect crawl rules
+Parallel Crawling: Use asyncio and aiohttp for faster crawling
+Smart Content Detection: Use heuristics to detect main content area
+Incremental Updates: Only re-crawl pages that have changed
+
+
+IMPLEMENTATION PRIORITY
+Phase 1 (Do this first):
+
+Implement crawl_documentation() with basic BFS crawling
+Add URL filtering and normalization
+Update ingest command to use crawler
+
+Phase 2 (After Phase 1 works):
+
+Add command-line flags (--max-pages, --max-depth)
+Improve progress display
+Add better error handling
+
+Phase 3 (Nice to have):
+
+Add sitemap support
+Add robots.txt compliance
+Optimize with async crawling
+
+
+EXPECTED OUTCOME
+After implementing this:
+bash$ python main.py ingest https://react.dev/learn
+
+# Should crawl 80-100+ pages
+# Should generate 10,000+ chunks
+# Should take 2-5 minutes depending on network speed
+Then queries will have much more content to work with:
+bash$ python main.py query "How does useEffect work with cleanup?"
+
+# Will retrieve from multiple pages:
+# - /learn/synchronizing-with-effects
+# - /reference/react/useEffect
+# - /learn/lifecycle-of-reactive-effects
+# And provide comprehensive answer
+
+This specification provides everything needed to implement recursive documentation crawling. Focus on simplicity and reliability over optimization. Get the basic crawler working first, then enhance it.Claude is AI and can make mistakes. Please double-check cited sources. Sonnet 4.5
