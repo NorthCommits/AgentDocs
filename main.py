@@ -25,9 +25,7 @@ from services.scraper import scrape_url, crawl_documentation
 from services.chunker import chunk_text
 from services.vector_store import init_vector_store, store_chunks
 from urllib.parse import urlparse
-from agents.router_agent import create_router_agent
 from agents.retriever_agent import create_retriever_agent
-from agents.analyst_agent import create_analyst_agent
 from agents.synthesizer_agent import create_synthesizer_agent
 
 # Setup logging
@@ -327,39 +325,23 @@ def query(question):
                 if not content or len(content.strip()) < 10:
                     continue
                 
-                # Check for off-topic
-                if "OFF_TOPIC" in content:
-                    console.print(Panel(
-                        f"[red]❌ OFF_TOPIC[/red]\n\n{content}",
-                        title=f"┌─ {agent_display_name} ─",
-                        border_style="red",
-                        box=box.ROUNDED
-                    ))
-                    break
-                
                 # Display agent activity
-                if sender_name == "router_agent":
-                    if "PROCEED" in content:
+                if sender_name == "retriever_agent":
+                    # Check if no relevant chunks found
+                    if "no relevant" in content.lower() or "similarity" in content.lower() and "below" in content.lower():
                         console.print(Panel(
-                            "[green]✓ Question is related to documentation[/green]\nProceeding with retrieval...",
+                            "[yellow]⚠️  No highly relevant chunks found[/yellow]\n" + content[:600] + ("..." if len(content) > 600 else ""),
                             title=f"┌─ {agent_display_name} ─",
-                            border_style="green",
+                            border_style="yellow",
                             box=box.ROUNDED
                         ))
-                elif sender_name == "retriever_agent":
-                    console.print(Panel(
-                        "[cyan]🔍 Searching vector database...[/cyan]\n" + content[:500] + ("..." if len(content) > 500 else ""),
-                        title=f"┌─ {agent_display_name} ─",
-                        border_style="cyan",
-                        box=box.ROUNDED
-                    ))
-                elif sender_name == "analyst_agent":
-                    console.print(Panel(
-                        "[yellow]📊 Analyzing retrieved chunks...[/yellow]\n" + content[:500] + ("..." if len(content) > 500 else ""),
-                        title=f"┌─ {agent_display_name} ─",
-                        border_style="yellow",
-                        box=box.ROUNDED
-                    ))
+                    else:
+                        console.print(Panel(
+                            "[cyan]🔍 Searching vector database...[/cyan]\n" + content[:600] + ("..." if len(content) > 600 else ""),
+                            title=f"┌─ {agent_display_name} ─",
+                            border_style="cyan",
+                            box=box.ROUNDED
+                        ))
                 elif sender_name == "synthesizer_agent":
                     console.print(Panel(
                         "[magenta]📝 Generating comprehensive answer...[/magenta]",
@@ -387,10 +369,11 @@ def query(question):
         console.print("\n" + "━" * 50 + "\n")
         
         if final_answer:
-            # Check if it's an off-topic response
-            if "OFF_TOPIC" in final_answer:
+            # Check if it's a "no information" response
+            if "don't have information" in final_answer.lower() or "no information" in final_answer.lower():
+                console.print("[bold yellow]📖 ANSWER:[/bold yellow]\n")
                 console.print(Markdown(final_answer))
-                console.print("\n[bold yellow]💡 Tip:[/bold yellow] Use 'python main.py ingest <url>' to add documentation first.\n")
+                console.print("\n[bold yellow]💡 Tip:[/bold yellow] Make sure you've ingested relevant documentation using 'python main.py ingest <url>'\n")
             else:
                 console.print("[bold green]📖 ANSWER:[/bold green]\n")
                 console.print(Markdown(final_answer))
